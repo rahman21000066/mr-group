@@ -1,0 +1,37 @@
+/* MR Group portal: emails the CEO each daily report file and T-shirt size.
+   Paste this in script.google.com while signed in as mrgroupbd.official@gmail.com. */
+const API_KEY = 'AIzaSyC69g3a2TBY-hssHZTSKTBF9VtILVA8Is4';
+const PROJECT = 'mr-group-26371';
+const TYPES = { 'application/pdf': 1, 'application/msword': 1, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 1 };
+
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents), token = String(d.token || '');
+    const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, {
+      method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true
+    });
+    const u = (JSON.parse(r.getContentText()).users || [])[0];
+    if (!u || !u.emailVerified) return say('no');
+    // only employees the CEO has approved can send
+    const m = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/members/' + encodeURIComponent(u.localId), {
+      headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true
+    });
+    if (m.getResponseCode() !== 200) return say('no');
+    const mail = {
+      to: Session.getEffectiveUser().getEmail(),
+      subject: 'MR Group portal: ' + String(d.subject || '').slice(0, 120),
+      body: String(d.text || '').slice(0, 3000) + '\n\nSent from the portal by ' + u.email
+    };
+    const f = d.file;
+    if (f && TYPES[f.mime] && f.b64 && f.b64.length < 7500000) mail.attachments = [Utilities.newBlob(Utilities.base64Decode(f.b64), f.mime, String(f.name || 'report').slice(0, 100))];
+    MailApp.sendEmail(mail);
+    return say('ok');
+  } catch (x) { return say('error'); }
+}
+function say(t) { return ContentService.createTextOutput(t); }
+
+/* Run this once: Google asks for permission, then a test email arrives */
+function test() {
+  UrlFetchApp.fetch('https://www.google.com');
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'MR Group portal: test', 'Emails from the portal are working.');
+}
